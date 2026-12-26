@@ -1,5 +1,6 @@
 #import "FoundationPrivate.h"
 #import "LCMachOUtils.h"
+#import "LCGuestSDK.h"
 #import "LCSharedUtils.h"
 #import "LCZeusCertificate.h"
 #import "UIKitPrivate.h"
@@ -506,7 +507,14 @@ static NSString* invokeAppMain(NSString *selectedApp, NSString *selectedContaine
     litehook_rebind_symbol(LITEHOOK_REBIND_GLOBAL, NSSetUncaughtExceptionHandler, hook_do_nothing, nil);
     
     BOOL hookDlopen = !isSharedBundle && LCSharedUtils.certificatePassword && isLiveProcess;
-    DyldHooksInit([guestAppInfo[@"hideLiveContainer"] boolValue], hookDlopen, [guestAppInfo[@"spoofSDKVersion"] unsignedIntValue]);
+    uint32_t guestSDK = [guestAppInfo[@"spoofSDKVersion"] unsignedIntValue];
+    if(@available(iOS 27.0, *)) {
+        if(!guestSDK) {
+            id builtWith = appBundle.infoDictionary[@"DTPlatformVersion"];
+            guestSDK = LCGuestSDKToReport([builtWith isKindOfClass:NSString.class] ? [builtWith UTF8String] : NULL);
+        }
+    }
+    DyldHooksInit([guestAppInfo[@"hideLiveContainer"] boolValue], hookDlopen, guestSDK);
     
     if([guestContainerInfo[@"spoofIdentifierForVendor"] boolValue]) {
         NSString* idForVendorStr = guestContainerInfo[@"spoofedIdentifierForVendor"];

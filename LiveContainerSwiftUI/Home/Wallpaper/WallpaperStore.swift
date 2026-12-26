@@ -118,12 +118,12 @@ final class WallpaperStore {
     }
 
     /// Loads the saved photo, or the halo when there's none: the iPad's
-    /// square one on an iPad, which fills the screen either way up. The
+    /// square one on an iPad or iPhone Duo, which fills the screen either way up. The
     /// wallpaper shows as soon as it's decoded, and the blurred copy for
     /// search follows once it's made.
     private func load() {
         let loading = generation
-        let isPad = UIDevice.current.userInterfaceIdiom == .pad
+        let isPad = UIDevice.current.userInterfaceIdiom == .pad || SharedModel.isFoldingPhone
         Task {
             let loaded = await Task.detached(priority: .userInitiated) {
                 let photo = WallpaperFile.load()

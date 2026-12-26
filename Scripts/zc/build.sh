@@ -133,10 +133,9 @@ APPROACHABLE=(-enable-upcoming-feature DisableOutwardActorInference
     -enable-upcoming-feature InferSendableFromCaptures -enable-upcoming-feature NonisolatedNonsendingByDefault
     -enable-upcoming-feature MemberImportVisibility)
 
-# Every link records ZC_RECORDED_SDK (env.sh), the SDK of the official build.
-# Without it, binaries linked through swiftc claim the deployment target as their
-# SDK and lose the iOS 26+ design; with the real SDK (27.x) iOS would apply its
-# newer "linked on or after" rules to zContainer and the guest apps it runs.
+# Every link records ZC_RECORDED_SDK (env.sh). Without it, binaries linked through
+# swiftc claim the deployment target as their SDK, and lose the iOS 26+ design and
+# iPhone Duo's whole inner display.
 PLATFORM=(-Xlinker -platform_version -Xlinker ios -Xlinker "$ZC_MIN_IOS" -Xlinker "$ZC_RECORDED_SDK")
 BASE_LINKFLAGS=(-target "arm64-apple-ios$ZC_MIN_IOS" -isysroot "$ZC_SDK" "--ld-path=$ZC_LD" -mlinker-version=1200
     "${PLATFORM[@]}")

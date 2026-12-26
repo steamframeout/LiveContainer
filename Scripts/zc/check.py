@@ -493,7 +493,7 @@ def main():
     parser.add_argument('--display-name', default=env.get('ZC_DISPLAY_NAME', ''))
     parser.add_argument('--url-scheme', default=env.get('ZC_URL_SCHEME') or 'zcontainer')
     parser.add_argument('--min-ios', default=env.get('ZC_MIN_IOS', '17.0'))
-    parser.add_argument('--sdk', default=env.get('ZC_RECORDED_SDK', '26.2'), help='SDK version the binaries record')
+    parser.add_argument('--sdk', default=env.get('ZC_RECORDED_SDK', '27.1'), help='SDK version the binaries record')
     parser.add_argument('--signing', choices=['adhoc', 'none', 'other'],
                         default='none' if env.get('ZC_ADHOC_SIGN') == '0' else 'adhoc',
                         help='adhoc: the build\'s own signatures; none: unsigned; other: re-signed by another tool')

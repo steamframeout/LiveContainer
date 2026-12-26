@@ -20,9 +20,10 @@
 : "${ZC_MIN_IOS:=17.0}"                       # deployment target of every binary we build
 # SDK version the binaries record (LC_BUILD_VERSION) and Info.plist names. iOS
 # turns on "linked on or after" behavior by it, for zContainer's own UI and for
-# every guest app that doesn't spoof its own SDK, so it stays at what the official
-# build uses (Xcode 26.2) rather than the newer SDK the headers come from.
-: "${ZC_RECORDED_SDK:=26.2}"
+# every guest app that doesn't spoof its own SDK. iPhone Duo letterboxes apps that
+# record less than 27.1, and every guest runs as zContainer, so it can't be older.
+# LCBootstrap keeps older guests at the SDK they ran with before (LCGuestSDK.h).
+: "${ZC_RECORDED_SDK:=27.1}"
 : "${ZC_ADHOC_SIGN:=1}"                       # 1 ad-hoc signs with entitlements like Xcode's archive; 0 leaves it unsigned
 
 ZC_SCRIPTS="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

@@ -34,7 +34,7 @@ environment (all of them are listed in `env.sh`):
 | `ZC_URL_SCHEME` | `zcontainer` | URL scheme the app declares first and makes its own links with |
 | `ZC_IPA_NAME` | `zContainer.ipa` | Output file in `build/zc/` |
 | `ZC_MIN_IOS` | `17.0` | Deployment target of every binary |
-| `ZC_RECORDED_SDK` | `26.2` | SDK version the binaries and Info.plists record (see below) |
+| `ZC_RECORDED_SDK` | `27.1` | SDK version the binaries and Info.plists record (see below) |
 | `ZC_ADHOC_SIGN` | `1` | `0` leaves the IPA unsigned |
 | `ZC_JOBS` | number of CPUs | Parallel compile jobs |
 
@@ -137,12 +137,12 @@ Objects, logs and the staged app are kept in `build/zc/<name>/`.
 ## Differences from an Xcode build
 
 - The headers and Swift modules come from the SDK in the bundle (iOS 27.1), but
-  every binary and Info.plist records `ZC_RECORDED_SDK`, the SDK of the official
-  build (Xcode 26.2). iOS picks "linked on or after" behavior by the main
-  executable's SDK, for LiveContainer and for every guest app that doesn't spoof
-  its own, so a newer SDK would change how guest apps run (for example, apps
-  built with the SDK after iOS 26 must adopt UIScene). Liquid Glass needs 26 or
-  later.
+  every binary and Info.plist records `ZC_RECORDED_SDK`. iOS picks "linked on or
+  after" behavior by the main executable's SDK, for zContainer and for the guest
+  apps it runs. It must be 27.1 or later: iPhone Duo letterboxes anything older.
+  Guest apps that don't spoof their own SDK and were built with an older one are
+  told 26.2, as before (`LCGuestSDK.h`), since apps built with the SDK after iOS
+  26 must adopt UIScene.
 - No asset catalog compiler: the app icon is a set of loose PNGs (no dark or
   tinted variants), and the asset catalog colors are missing, so the code's system
   color fallbacks are used.

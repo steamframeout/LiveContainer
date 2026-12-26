@@ -17,7 +17,8 @@ import SwiftUI
 /// landscape, and the dock floating at the bottom in both orientations, laid
 /// out by HomePadDock, its glass as wide as its icons need. Split View, Slide
 /// Over and Stage Manager windows, which iPadOS has no Home Screen for, fit
-/// the same pages and dock into their size.
+/// the same pages and dock into their size. Both displays of an iPhone Duo
+/// get HomeFoldLayout's.
 struct HomeMetrics: Equatable {
     /// The size of the whole screen.
     let size: CGSize
@@ -86,11 +87,28 @@ struct HomeMetrics: Equatable {
         self.size = size
         let labelBlock = HomeDesign.labelSpacing + HomeDesign.labelLineHeight
         // Only iPhones stand the dock on the side; iPadOS keeps it at the bottom.
-        isDockVertical = isPhone && size.width > size.height
-        isDockFlush = isPhone && !isDockVertical && safeArea.bottom == 0
+        // A Duo's displays are nearly square and get a layout of their own.
+        let fold = isPhone && HomeFoldLayout.fits(size)
+            ? HomeFoldLayout(size: size, top: safeArea.top, leading: safeArea.leading, bottom: safeArea.bottom, trailing: safeArea.trailing)
+            : nil
+        isDockVertical = isPhone && fold == nil && size.width > size.height
+        isDockFlush = isPhone && fold == nil && !isDockVertical && safeArea.bottom == 0
         hasPadDock = !isPhone
 
-        if !isPhone {
+        if let fold {
+            scale = fold.iconSize / HomeDesign.iconSize
+            columns = fold.columns
+            rows = fold.rows
+            iconSize = fold.iconSize
+            pitch = fold.pitch
+            firstIconCenter = fold.firstIconCenter
+            dockFrame = fold.dockFrame
+            dockPitch = fold.dockPitch
+            pillCenter = fold.pillCenter
+            editControlsCenterY = fold.editControlsCenterY
+            editControlsInset = fold.editControlsInset
+            editButtonSize = HomeDesign.editCapsuleHeight
+        } else if !isPhone {
             // An iPad, or a window on one: the dock floats at the bottom in
             // both orientations, as iPadOS's does, the same on every iPad. A
             // window filling the screen gets iPadOS's own layout for it; a
@@ -273,7 +291,9 @@ struct HomeMetrics: Equatable {
         // their icon rather than letting them run across the column.
         cellWidth = isPhone ? nameWidth : min(nameWidth, iconSize + HomeDesign.padNameOverhang * 2 * scale)
         cellHeight = iconSize + labelBlock
-        dockCornerRadius = if isDockFlush {
+        dockCornerRadius = if let fold {
+            fold.dockCornerRadius
+        } else if isDockFlush {
             0
         } else if isPhone {
             Self.phoneDockCornerRadius(screenSize: size)

@@ -68,6 +68,13 @@ class SharedModel: ObservableObject {
     static let isPhone: Bool = {
         UIDevice.current.userInterfaceIdiom == .phone
     }()
+    /// Whether this is an iPhone Duo, whose displays are both nearly square.
+    /// The main screen stays the outer one when it's open, and either tells.
+    static let isFoldingPhone: Bool = {
+        let size = UIScreen.main.nativeBounds.size
+        let short = min(size.width, size.height)
+        return isPhone && short > 0 && max(size.width, size.height) / short < HomeFoldLayout.maximumAspect
+    }()
     
     static let isLiquidGlassEnabled = {
         if #available(iOS 19.0, *), (dyld_get_program_sdk_version() >= 0x1a0000 || UserDefaults.standard.bool(forKey: "com.apple.SwiftUI.IgnoreSolariumLinkedOnCheck")) {
