@@ -24,12 +24,14 @@ final class LoginViewModel: ObservableObject {
     var progressCallback: ((Double, String) -> Void)?
     private var verificationCodeContinuation: CheckedContinuation<TwoFactorResponse, Never>?
     private var isAuthenticationCancellationRequested = false
+    private var didSubmitVerificationCode = false
 
     func submitVerificationCode() {
         guard !isVerificationCodeSubmitting,
               let continuation = verificationCodeContinuation else { return }
         verificationCodeContinuation = nil
         isVerificationCodeSubmitting = true
+        didSubmitVerificationCode = true
         continuation.resume(returning: .verificationCode(verificationCode))
     }
 
@@ -64,28 +66,7 @@ final class LoginViewModel: ObservableObject {
         }
 
         do {
-            DeveloperPortal.shared.customHeaders.grandSlam.userAgent = DataManager.shared.model.anisetteUA
-            DeveloperPortal.shared.customHeaders.appleAuth.userAgent = DataManager.shared.model.anisetteUA
-
-            progressCallback?(0.1, "Fetching Anisette data...")
-            logs += "Fetching Anisette data...\n"
-            let anisetteData = try await DataManager.fetchAnisetteData { [weak self] message in
-                await MainActor.run { self?.logs += message }
-            }
-            guard !isAuthenticationCancellationRequested else { throw CancellationError() }
-
-            progressCallback?(0.35, "Authenticating with Apple...")
-            logs += "Starting Apple authentication...\n"
-            let authentication = try await DeveloperPortal.shared.authenticate(
-                appleID: appleAccount,
-                password: password,
-                anisetteData: anisetteData,
-                xcodeVersion: "26.0",
-                verificationHandler: { [weak self] request in
-                    guard let self else { return .cancel }
-                    return await self.respondToVerification(request)
-                }
-            )
+            let authentication = try await signIn()
             guard !isAuthenticationCancellationRequested else { throw CancellationError() }
 
             progressCallback?(0.7, "Fetching developer teams...")
@@ -119,6 +100,57 @@ final class LoginViewModel: ObservableObject {
             throw error
         }
     }
+
+    /// Tries again only when the password can't be the reason, so it never adds failed password attempts.
+    private func signIn() async throws -> AuthSession {
+        var refusedServers: Set<String> = []
+        var hasRetriedAfterCode = false
+        didSubmitVerificationCode = false
+
+        while true {
+            progressCallback?(0.1, "Fetching Anisette data...")
+            logs += "Fetching Anisette data...\n"
+            let anisetteData = try await DataManager.fetchAnisetteData(excluding: refusedServers) { [weak self] message in
+                await self?.appendLog(message)
+            }
+            guard !isAuthenticationCancellationRequested else { throw CancellationError() }
+
+            DeveloperPortal.shared.customHeaders.grandSlam.userAgent = anisetteData.userAgent
+            DeveloperPortal.shared.customHeaders.appleAuth.userAgent = anisetteData.userAgent
+
+            progressCallback?(0.35, "Authenticating with Apple...")
+            logs += "Starting Apple authentication...\n"
+            do {
+                return try await DeveloperPortal.shared.authenticate(
+                    appleID: appleAccount,
+                    password: password,
+                    anisetteData: anisetteData,
+                    xcodeVersion: "26.0",
+                    verificationHandler: { [weak self] request in
+                        guard let self else { return .cancel }
+                        return await self.respondToVerification(request)
+                    }
+                )
+            } catch {
+                guard !isAuthenticationCancellationRequested else { throw CancellationError() }
+                guard SignInRetry.isDeviceProblem(error) else { throw error }
+                logs += "Apple refused this device setup: \(SignInRetry.summary(error))\n"
+
+                if didSubmitVerificationCode {
+                    // The code was accepted for this device, but its one-time data had expired by then.
+                    guard !hasRetriedAfterCode else { throw error }
+                    hasRetriedAfterCode = true
+                    needVerificationCode = false
+                    isVerificationCodeSubmitting = false
+                } else {
+                    guard refusedServers.count < 2, let server = AnisetteProvisioning.saved?.server else { throw error }
+                    refusedServers.insert(server)
+                }
+            }
+        }
+    }
+
+    private func appendLog(_ message: String) { logs += message }
 
     private func respondToVerification(_ request: TwoFactorRequest) async -> TwoFactorResponse {
         guard !isAuthenticationCancellationRequested else { return .cancel }

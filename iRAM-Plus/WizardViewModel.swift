@@ -81,19 +81,16 @@ class WizardViewModel: ObservableObject {
     @Published var anisetteServerURL: String = DataManager.shared.model.anisetteServerURL {
         didSet {
             DataManager.shared.model.anisetteServerURL = anisetteServerURL
-            AnisetteDataManager.shared.clearCache()
         }
     }
     @Published var anisetteClientInfo: String = DataManager.shared.model.anisetteClientInfo {
         didSet {
             DataManager.shared.model.anisetteClientInfo = anisetteClientInfo
-            AnisetteDataManager.shared.clearCache()
         }
     }
     @Published var anisetteUA: String = DataManager.shared.model.anisetteUA {
         didSet {
             DataManager.shared.model.anisetteUA = anisetteUA
-            AnisetteDataManager.shared.clearCache()
         }
     }
     @Published var loginProgress: Double = 0.0
@@ -187,7 +184,6 @@ class WizardViewModel: ObservableObject {
                     )
 
                     DataManager.shared.model.anisetteServerURL = selectedAnisetteServer.address
-                    AnisetteDataManager.shared.clearCache()
                 } else {
                     // When switching to Custom, save it as Custom with the current custom URL.
                     UserDefaults.standard.set(
@@ -202,7 +198,6 @@ class WizardViewModel: ObservableObject {
 
                     anisetteServerURL = customAnisetteURL
                     DataManager.shared.model.anisetteServerURL = customAnisetteURL
-                    AnisetteDataManager.shared.clearCache()
                 }
             }
         }
@@ -232,7 +227,6 @@ class WizardViewModel: ObservableObject {
                 )
 
                 DataManager.shared.model.anisetteServerURL = customAnisetteURL
-                    AnisetteDataManager.shared.clearCache()
             }
         }
     }
@@ -277,10 +271,10 @@ class WizardViewModel: ObservableObject {
 
         Keychain.shared.adiPb = nil
         Keychain.shared.identifier = nil
+        AnisetteProvisioning.saved = nil
         Keychain.shared.appleAccountPassword = nil
         Keychain.shared.appleAccountEmailAddress = nil
 
-        AnisetteDataManager.shared.clearCache()
 
         sharedModel.session = nil
         sharedModel.account = nil
@@ -304,6 +298,11 @@ class WizardViewModel: ObservableObject {
         loginStatus = ""
         errorMessage = ""
         showError = false
+    }
+
+    private var preferredServer: AnisetteServer? {
+        anisetteServers.first { AnisetteServerOrder.clean($0.address) == AnisetteServerOrder.defaultServer }
+            ?? anisetteServers.first
     }
 
     func fetchAnisetteServers() async {
@@ -346,12 +345,12 @@ class WizardViewModel: ObservableObject {
                     // Restore the saved selection if it still exists in the filtered list.
                     anisetteServerURL = savedServer.address
                     selectedAnisetteServer = savedServer
-                } else if let firstServer = anisetteServers.first {
+                } else if let firstServer = preferredServer {
                     // The saved server was removed or filtered out.
                     anisetteServerURL = firstServer.address
                     selectedAnisetteServer = firstServer
                 }
-            } else if let firstServer = anisetteServers.first {
+            } else if let firstServer = preferredServer {
                 anisetteServerURL = firstServer.address
                 selectedAnisetteServer = firstServer
             }

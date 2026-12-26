@@ -57,13 +57,35 @@ extension String: @retroactive LocalizedError {
 
 class SharedModel: ObservableObject {
     @Published var isLogin = false
-    @AppStorage("AnisetteServer") var anisetteServerURL = "https://new.ani.sidestore.io"
-    @AppStorage("AnisetteClientInfo") var anisetteClientInfo = "<iMac18,3> <macOS;27.0;26A5378j> <com.apple.AuthKit/1 (com.apple.akd/1.0)>"
-    @AppStorage("AnisetteUA") var anisetteUA = "AuthKit/1 (Macintosh; OS X 27.0) (com.apple.akd/1.0)"
-    @Published var anisetteHeader: AnisetteRequestHeaders?
+    @AppStorage("AnisetteServer") var anisetteServerURL = AnisetteServerOrder.defaultServer
+    /// Empty means "choose automatically", which matches the description to the server.
+    @AppStorage("AnisetteClientInfo") var anisetteClientInfo = ""
+    @AppStorage("AnisetteUA") var anisetteUA = ""
     var session: Session?
     var account: Account?
     var team: Team?
+}
+
+/// Everything needed to reuse a provisioned device: the server that made it and how it was described to Apple.
+struct AnisetteProvisioning: Codable {
+    var server: String
+    var selectedServer: String
+    var clientInfo: String
+    var userAgent: String
+    var routingInfo: String?
+
+    private static let key = "AnisetteProvisioning"
+
+    static var saved: AnisetteProvisioning? {
+        get { UserDefaults.standard.data(forKey: key).flatMap { try? JSONDecoder().decode(Self.self, from: $0) } }
+        set {
+            if let newValue, let data = try? JSONEncoder().encode(newValue) {
+                UserDefaults.standard.set(data, forKey: key)
+            } else {
+                UserDefaults.standard.removeObject(forKey: key)
+            }
+        }
+    }
 }
 
 class DataManager {
@@ -71,53 +93,144 @@ class DataManager {
     let model = SharedModel()
 
     static func fetchAnisetteData(
-        logger: (((String) async -> Void))? = nil
+        excluding failedServers: Set<String> = [],
+        logger: @escaping AnisetteLogger = { _ in }
     ) async throws -> AnisetteData {
-        let sharedModel = DataManager.shared.model
-        let server = sharedModel.anisetteServerURL.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let url = URL(string: server),
-              url.host != nil,
-              let scheme = url.scheme?.lowercased(),
-              ["https", "http"].contains(scheme) else {
-            throw SideSign.AnisetteError.invalidURL
+        let selected = AnisetteServerOrder.clean(DataManager.shared.model.anisetteServerURL)
+        let saved = AnisetteProvisioning.saved
+        let servers = AnisetteServerOrder.candidates(
+            selected: selected,
+            lastWorking: saved?.server,
+            selectedWhenItWorked: saved?.selectedServer,
+            excluding: failedServers
+        )
+        var failures: [String] = []
+        for server in servers {
+            try Task.checkCancellation()
+            await logger("Anisette URL: \(server)\n")
+            do {
+                let data = try await fetch(from: server, selected: selected, logger: logger)
+                await logger("Successfully fetched Anisette data\n")
+                return data
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch {
+                if Task.isCancelled { throw CancellationError() }
+                failures.append("\(URL(string: server)?.host ?? server): \(error.localizedDescription)")
+                await logger("  Failed: \(error.localizedDescription)\n")
+            }
+        }
+        throw AnisetteFetchError.allServersFailed(failures)
+    }
+
+    /// Anisette codes expire within about a minute, so refresh them before each group of requests.
+    static func freshSession() async throws -> Session {
+        guard var session = DataManager.shared.model.session else { throw "Please Login First" }
+        session.anisetteData = try await fetchAnisetteData()
+        DataManager.shared.model.session = session
+        return session
+    }
+
+    /// Apple's setup endpoint answers 503 now and then whichever server is used, so wait briefly and ask again.
+    private static func provision(
+        _ client: AnisetteClient,
+        identifier: UUID,
+        headers: AnisetteRequestHeaders,
+        provider: ResilientAnisetteProvider,
+        logger: @escaping AnisetteLogger
+    ) async throws -> (headers: [String: String], newBlob: Data?) {
+        var attempt = 1
+        while true {
+            do {
+                return try await client.getAnisetteData(
+                    identifier: identifier,
+                    storage: .memory(existingBlob: nil),
+                    headers: headers
+                )
+            } catch AnisetteKit.AnisetteError.httpError(let status, _) where status == 503 && attempt < 3 {
+                provider.closeAll()
+                await logger("  Apple is busy (HTTP 503). Trying again...\n")
+                try await Task.sleep(nanoseconds: UInt64(attempt) * 2_000_000_000)
+                attempt += 1
+            }
+        }
+    }
+
+    private static func fetch(from server: String, selected: String, logger: @escaping AnisetteLogger) async throws -> AnisetteData {
+        guard let url = URL(string: server), url.host != nil,
+              ["https", "http"].contains(url.scheme?.lowercased() ?? "") else {
+            throw DirectWebSocketError.invalidURL
         }
 
-        await logger?("Anisette URL: \(url.absoluteString)\n")
+        let model = DataManager.shared.model
         let keychain = Keychain.shared
+        let description = await ResilientAnisetteProvider.serverDescription(server)
+        let identity = AnisetteIdentity.resolve(
+            customClientInfo: model.anisetteClientInfo,
+            customUserAgent: model.anisetteUA,
+            serverClientInfo: description?.clientInfo,
+            serverUserAgent: description?.userAgent
+        )
+        await logger("  Device description: \(identity.clientInfo)\n")
+
         let savedIdentifier = keychain.anisetteDeviceIdentifier
         let identifier = savedIdentifier ?? UUID()
-        let savedBlob = savedIdentifier == nil ? nil : keychain.adiPb.flatMap { Data(base64Encoded: $0) }
+        let saved = AnisetteProvisioning.saved
+        // Imported SideStore data has no record of its server, so it is worth one try anywhere.
+        let isReusable = saved == nil || (saved?.server == server && saved?.clientInfo == identity.clientInfo)
+        let savedBlob = savedIdentifier != nil && isReusable
+            ? keychain.adiPb.flatMap { Data(base64Encoded: $0) }
+            : nil
 
-        let manager = AnisetteDataManager(mode: .remote(server: url))
-        let headers = AnisetteRequestHeaders().with {
-            $0.clientInfo = sharedModel.anisetteClientInfo
-            $0.userAgent = sharedModel.anisetteUA
-        }
-        sharedModel.anisetteHeader = headers
-
-        let result: (data: AnisetteData, newAdiBlob: Data?)
-        do {
-            result = try await manager.fetchAnisetteData(
-                identifier: identifier,
-                existingAdiBlob: savedBlob,
-                headers: headers
-            )
-        } catch SideSign.AnisetteError.badServerResponse(_, let payload)
-            where savedBlob != nil && payload.contains("-45061") && !Task.isCancelled {
-            await logger?("Anisette provisioning expired. Retrying with a fresh provisioning session...\n")
-            keychain.adiPb = nil
-            result = try await manager.fetchAnisetteData(identifier: identifier, headers: headers)
+        let provider = ResilientAnisetteProvider(server: server, log: logger)
+        defer { provider.closeAll() }
+        let client = try AnisetteClient(
+            provisioningDir: FileManager.default.temporaryDirectory.appendingPathComponent("anisette", isDirectory: true),
+            clientInfo: identity.clientInfo,
+            userAgent: identity.userAgent,
+            provider: provider
+        )
+        var headers = AnisetteRequestHeaders().with {
+            $0.clientInfo = identity.clientInfo
+            $0.userAgent = identity.userAgent
         }
 
-        guard !Task.isCancelled else { throw CancellationError() }
-        if let newBlob = result.newAdiBlob {
-            keychain.identifier = withUnsafeBytes(of: identifier.uuid) {
-                Data($0).base64EncodedString()
+        var result: (headers: [String: String], newBlob: Data?)?
+        if let savedBlob {
+            do {
+                var reuseHeaders = headers
+                reuseHeaders.routingInfo = saved?.routingInfo
+                result = try await client.getAnisetteData(
+                    identifier: identifier,
+                    storage: .memory(existingBlob: savedBlob),
+                    headers: reuseHeaders
+                )
+            } catch let error as AnisetteFetchError {
+                await logger("  \(error.localizedDescription) Setting the device up again...\n")
             }
-            keychain.adiPb = newBlob.base64EncodedString()
         }
-        await logger?("Successfully fetched Anisette data\n")
-        return result.data
+        let response: (headers: [String: String], newBlob: Data?)
+        if let result {
+            response = result
+        } else {
+            headers.routingInfo = nil
+            response = try await provision(client, identifier: identifier, headers: headers, provider: provider, logger: logger)
+        }
+
+        let data = try AnisetteDataManager.validateAndCreateAnisetteData(from: response.headers)
+        try Task.checkCancellation()
+        if let blob = response.newBlob {
+            keychain.identifier = withUnsafeBytes(of: identifier.uuid) { Data($0).base64EncodedString() }
+            keychain.adiPb = blob.base64EncodedString()
+        }
+        AnisetteProvisioning.saved = AnisetteProvisioning(
+            server: server,
+            selectedServer: selected,
+            clientInfo: identity.clientInfo,
+            userAgent: identity.userAgent,
+            routingInfo: data.routingInfo
+        )
+        return data
     }
 }
 

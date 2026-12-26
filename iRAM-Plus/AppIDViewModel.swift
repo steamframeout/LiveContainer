@@ -28,9 +28,10 @@ final class AppIDModel: ObservableObject, Hashable {
 
     func addIncreasedMemory() async throws {
         guard let team = DataManager.shared.model.team,
-              let session = DataManager.shared.model.session else {
+              DataManager.shared.model.session != nil else {
             throw "Please Login First"
         }
+        let session = try await DataManager.freshSession()
 
         result = "=== Starting Memory Limit Enablement ===\n"
         result += "Team: \(team.identifier)\nApp ID: \(appID.name) (\(appID.bundleIdentifier))\n"
@@ -96,9 +97,10 @@ final class AppIDViewModel: ObservableObject {
 
     func fetchAppIDs() async throws {
         guard let team = DataManager.shared.model.team,
-              let session = DataManager.shared.model.session else {
+              DataManager.shared.model.session != nil else {
             throw "Please Login First"
         }
+        let session = try await DataManager.freshSession()
         let ids = try await DeveloperPortal.shared.fetchAppIDs(for: team, session: session)
         guard !ids.isEmpty else { throw "No App IDs were found for this developer team." }
         appIDs = ids.map { AppIDModel(appID: $0) }
@@ -141,7 +143,7 @@ private extension DeveloperPortal {
         request.httpBody = try JSONSerialization.data(withJSONObject: payload)
         request.timeoutInterval = 45
 
-        let anisetteData = try await DataManager.fetchAnisetteData()
+        let anisetteData = session.anisetteData
         AnisetteDataManager.toHTTPHeaders(data: anisetteData).forEach {
             request.setValue($0.value, forHTTPHeaderField: $0.key)
         }

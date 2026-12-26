@@ -84,7 +84,6 @@ struct WelcomeSlide: View {
             Button(action: {
                 DataManager.shared.model.anisetteServerURL = viewModel.anisetteServerURL
                 DataManager.shared.model.anisetteServerURL = viewModel.anisetteServerURL
-                AnisetteDataManager.shared.clearCache()
                 viewModel.resetLoginState()
                 
                 // Check if already logged in
@@ -186,7 +185,7 @@ struct SettingsSlide: View {
                         .keyboardType(.URL)
                 }
                 
-                Text("This server provides device authentication data for Apple Developer API access.")
+                Text("Tried first. If it fails, iRAM+ moves on to other servers automatically.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -198,7 +197,7 @@ struct SettingsSlide: View {
             VStack(alignment: .leading, spacing: 15) {
                 Text("Client Info")
                     .font(.headline)
-                Text("Apple client metadata sent with Anisette requests.")
+                Text("Leave both boxes empty to choose automatically (recommended).")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 TextEditor(text: $viewModel.anisetteClientInfo)
@@ -315,7 +314,6 @@ struct SettingsSlide: View {
             Button(action: {
                 DataManager.shared.model.anisetteServerURL = viewModel.anisetteServerURL
                 DataManager.shared.model.anisetteServerURL = viewModel.anisetteServerURL
-                AnisetteDataManager.shared.clearCache()
                 viewModel.goToStep(.welcome)
             }) {
                 Text("Done")
@@ -485,7 +483,7 @@ struct LoginSlide: View {
                 viewModel.clearKeychain()
                 viewModel.errorMessage = "Successfully cleared keychain. Restart the app and try logging in again."
             }
-            if viewModel.enableDebugging && !viewModel.loginViewModel.logs.isEmpty {
+            if !viewModel.loginViewModel.logs.isEmpty {
                 Button("Copy Logs") {
                     UIPasteboard.general.string = viewModel.loginViewModel.logs
                 }
