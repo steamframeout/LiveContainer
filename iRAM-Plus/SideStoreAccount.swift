@@ -203,7 +203,11 @@ enum SideStoreAccountImporter {
 
         let email = decoded.email.trimmingCharacters(in: .whitespacesAndNewlines)
         let adiPB = decoded.adiPB.trimmingCharacters(in: .whitespacesAndNewlines)
-        let localUser = decoded.localUser.trimmingCharacters(in: .whitespacesAndNewlines)
+        var localUser = decoded.localUser.trimmingCharacters(in: .whitespacesAndNewlines)
+        // SideStore 2.0 exports the identifier as a UUID rather than base64.
+        if let uuid = UUID(uuidString: localUser) {
+            localUser = withUnsafeBytes(of: uuid.uuid) { Data($0).base64EncodedString() }
+        }
         let cleanPassword = decoded.password?.trimmingCharacters(in: .whitespacesAndNewlines)
         let password = (cleanPassword?.isEmpty == false) ? cleanPassword : nil
 

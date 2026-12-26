@@ -358,6 +358,7 @@ struct LoginSlide: View {
         VStack(spacing: 20) {
             HStack {
                 Button(action: {
+                    viewModel.loginViewModel.cancelAuthentication()
                     viewModel.goToStep(.welcome)
                 }) {
                     HStack(spacing: 4) {
@@ -621,6 +622,9 @@ struct LoginSlide: View {
         
         // Start authentication in background so UI doesn't freeze
         Task {
+            // Sign-in can take a few minutes, and iOS pauses the app if the screen locks.
+            UIApplication.shared.isIdleTimerDisabled = true
+            defer { UIApplication.shared.isIdleTimerDisabled = false }
             do {
                 let result = try await viewModel.loginViewModel.authenticate()
 

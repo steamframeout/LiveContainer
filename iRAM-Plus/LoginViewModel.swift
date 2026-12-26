@@ -97,18 +97,28 @@ final class LoginViewModel: ObservableObject {
                let reason = localized.failureReason {
                 logs += "Reason: \(reason)\n"
             }
-            throw error
+            throw SignInRetry.explained(error)
         }
     }
+
+    /// Apple took about one new identity in twelve on 25 December 2026. Each try takes a few seconds
+    /// and stops before the password is sent.
+    private static let identitiesPerServer = 20
 
     /// Tries again only when the password can't be the reason, so it never adds failed password attempts.
     private func signIn() async throws -> AuthSession {
         var refusedServers: Set<String> = []
         var hasRetriedAfterCode = false
+        var identitiesTried = 1
         didSubmitVerificationCode = false
 
         while true {
-            progressCallback?(0.1, "Fetching Anisette data...")
+            progressCallback?(
+                0.1 + 0.2 * Double(identitiesTried - 1) / Double(Self.identitiesPerServer),
+                identitiesTried == 1
+                    ? "Fetching Anisette data..."
+                    : "Apple refused this device setup. Trying another (\(identitiesTried) of up to \(Self.identitiesPerServer)). Keep iRAM+ open..."
+            )
             logs += "Fetching Anisette data...\n"
             let anisetteData = try await DataManager.fetchAnisetteData(excluding: refusedServers) { [weak self] message in
                 await self?.appendLog(message)
@@ -116,6 +126,8 @@ final class LoginViewModel: ObservableObject {
             guard !isAuthenticationCancellationRequested else { throw CancellationError() }
 
             DeveloperPortal.shared.customHeaders.grandSlam.userAgent = anisetteData.userAgent
+            DeveloperPortal.shared.customHeaders.grandSlam.clientName = "iRAM-Plus"
+            DeveloperPortal.shared.customHeaders.grandSlam.clientBundleID = "novadev.iram-plus"
             DeveloperPortal.shared.customHeaders.appleAuth.userAgent = anisetteData.userAgent
 
             progressCallback?(0.35, "Authenticating with Apple...")
@@ -142,9 +154,15 @@ final class LoginViewModel: ObservableObject {
                     hasRetriedAfterCode = true
                     needVerificationCode = false
                     isVerificationCodeSubmitting = false
+                } else if SignInRetry.isIdentityRefused(error), identitiesTried < Self.identitiesPerServer {
+                    identitiesTried += 1
+                    DataManager.discardIdentity()
                 } else {
-                    guard refusedServers.count < 2, let server = AnisetteProvisioning.saved?.server else { throw error }
+                    let limit = SignInRetry.isIdentityRefused(error) ? 1 : 2
+                    guard refusedServers.count < limit, let server = AnisetteProvisioning.saved?.server else { throw error }
                     refusedServers.insert(server)
+                    identitiesTried = 1
+                    DataManager.discardIdentity()
                 }
             }
         }

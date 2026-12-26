@@ -86,6 +86,25 @@ final class SystemChannel: ProvisioningChannel, @unchecked Sendable {
 }
 #endif
 
+/// Remembers which connection method worked, so repeated setups don't wait for the other one to fail again.
+final class ChannelMemory: @unchecked Sendable {
+    static let shared = ChannelMemory()
+    private let lock = NSLock()
+    private var lastWorking: String?
+
+    func worked(_ name: String) {
+        lock.lock()
+        defer { lock.unlock() }
+        lastWorking = name
+    }
+
+    func ordered(_ factories: [(name: String, make: ResilientAnisetteProvider.ChannelFactory)]) -> [(name: String, make: ResilientAnisetteProvider.ChannelFactory)] {
+        lock.lock()
+        defer { lock.unlock() }
+        return factories.filter { $0.name == lastWorking } + factories.filter { $0.name != lastWorking }
+    }
+}
+
 final class ResilientAnisetteProvider: AnisetteDataProvider, @unchecked Sendable {
     typealias ChannelFactory = @Sendable (URL) async throws -> any ProvisioningChannel
 
@@ -145,13 +164,14 @@ final class ResilientAnisetteProvider: AnisetteDataProvider, @unchecked Sendable
 
         let identifierHex = identifier.map { String(format: "%02x", $0) }.joined()
         var lastError: Error = DirectWebSocketError.connectionClosed
-        for factory in factories {
+        for factory in ChannelMemory.shared.ordered(factories) {
             try Task.checkCancellation()
             var opened: (any ProvisioningChannel)?
             do {
                 let channel = try await factory.make(url)
                 opened = channel
                 let cpim = try await begin(channel, identifier: identifierHex, spim: Data(spim).base64EncodedString())
+                ChannelMemory.shared.worked(factory.name)
                 return (cpim, store(channel))
             } catch {
                 opened?.close()

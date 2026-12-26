@@ -14,7 +14,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        runner: [xcode-27, macos-26, macos-26-intel, macos-15-intel]
+        runner: [macos-26-intel, xcode-27]
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 40
     steps:
@@ -29,7 +29,7 @@ jobs:
           set -o pipefail
           xcodebuild archive -project iRAM-Plus.xcodeproj -scheme iRAM-Plus \
             -archivePath "$RUNNER_TEMP/iRAM-Plus" -sdk iphoneos -destination 'generic/platform=iOS' \
-            -configuration Release -onlyUsePackageVersionsFromResolvedFile \
+            -configuration Release \
             CODE_SIGN_IDENTITY="" CODE_SIGNING_REQUIRED=NO CODE_SIGNING_ALLOWED=NO \
             | tee "$RUNNER_TEMP/build.log" | grep -E "error:|warning: unre|BUILD|ARCHIVE"
       - name: Show errors
@@ -42,9 +42,9 @@ jobs:
           find Payload/iRAM-Plus.app -name '*.framework' -maxdepth 3 -exec codesign --force --sign - --timestamp=none {} \;
           codesign --force --sign - --timestamp=none Payload/iRAM-Plus.app
           /usr/libexec/PlistBuddy -c "Print CFBundleShortVersionString" Payload/iRAM-Plus.app/Info.plist
-          zip -qry iRAM-Plus-1.3.3.ipa Payload
+          zip -qry iRAM-Plus-1.3.4.ipa Payload
       - uses: actions/upload-artifact@v4
         with:
-          name: iRAM-Plus-1.3.3-${{ matrix.runner }}
-          path: iRAM-Plus-1.3.3.ipa
+          name: iRAM-Plus-1.3.4-${{ matrix.runner }}
+          path: iRAM-Plus-1.3.4.ipa
           if-no-files-found: error

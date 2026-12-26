@@ -123,6 +123,13 @@ class DataManager {
         throw AnisetteFetchError.allServersFailed(failures)
     }
 
+    /// Forgets the current device identity, so the next fetch makes a new one.
+    static func discardIdentity() {
+        Keychain.shared.identifier = nil
+        Keychain.shared.adiPb = nil
+        AnisetteProvisioning.saved = nil
+    }
+
     /// Anisette codes expire within about a minute, so refresh them before each group of requests.
     static func freshSession() async throws -> Session {
         guard var session = DataManager.shared.model.session else { throw "Please Login First" }
