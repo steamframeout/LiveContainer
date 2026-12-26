@@ -10,14 +10,12 @@ permissions:
 
 jobs:
   build:
-    runs-on: macos-latest
+    runs-on: xcode-27
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
-      - name: Select Xcode
-        run: |
-          if [ -d /Applications/Xcode_26.2.app ]; then sudo xcode-select -s /Applications/Xcode_26.2.app; fi
-          xcodebuild -version
+      - name: Show Xcode version
+        run: xcodebuild -version
       - name: Build
         run: |
           set -o pipefail
